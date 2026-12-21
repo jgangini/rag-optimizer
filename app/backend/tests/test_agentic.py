@@ -216,6 +216,70 @@ def test_agentic_search_uses_structured_verified_citations_without_inline_marker
     assert trace[0]["success"] is True
 
 
+@pytest.mark.parametrize("dense", [False, True])
+def test_revision_clues_are_evidence_not_deadlines(tmp_path, monkeypatch, dense):
+    db = _tools(tmp_path).database
+    hits = [
+        SearchHit(doc_id="policy", text="x" * 700 + "\nRevised on 2026-01-02", score=1),
+        SearchHit(doc_id="deadline", text="Payment due 2030-01-01", score=0.9),
+    ]
+    method = "search_dense" if dense else "search_lexical"
+    monkeypatch.setattr(f"rag_calibrator.retrieval.{method}", lambda *a, **kw: hits)
+    kwargs = dict(dense_index_dir=db.parent, dense_embed=lambda *_: None) if dense else {}
+    tools = CorpusTools(db, **kwargs)
+    results = json.loads(tools.search_documents("policy"))
+    assert results[0]["revision_clues"] == ["Revised on 2026-01-02"]
+    assert results[1]["revision_clues"] == []
+
+
+@pytest.mark.parametrize("budget", [2, 3])
+def test_related_revision_is_read_and_counted_only_with_room(budget):
+    results = [
+        dict(doc_id="original", title="Storage upload limits"),
+        dict(doc_id="other", title="Storage billing plan", revision_clues=["Updated 2030-01-02"]),
+        dict(
+            doc_id="update",
+            title="Storage upload limits draft",
+            revision_clues=["Updated 2027-01-02"],
+        ),
+    ]
+    tools = SimpleNamespace(
+        search_documents=lambda **kw: json.dumps(results),
+        read_document=lambda document_id, **kw: json.dumps(
+            dict(doc_id=document_id, quote="x" * 20000)
+        ),
+    )
+    calls = iter([("search_documents", {}), ("read_document", {"document_id": "original"}), None])
+
+    def create(**request):
+        call = next(calls)
+        usage = SimpleNamespace(input_tokens=100, output_tokens=10)
+        if call:
+            item = SimpleNamespace(
+                type="function_call", name=call[0], arguments=json.dumps(call[1]), call_id=call[0]
+            )
+            return SimpleNamespace(output=[item], usage=usage)
+        evidence = json.loads(request["input"][-1]["output"])
+        assert ("versions_to_compare" in evidence) == (budget == 3)
+        if budget == 3:
+            update, original = evidence["versions_to_compare"]
+            assert update["doc_id"] == "update" and original["doc_id"] == "original"
+            assert update["truncated"] and original["truncated"]
+            assert "two short parts" in request["instructions"]
+        return SimpleNamespace(output=[], usage=usage, output_text="[original] [other] [update]")
+
+    agent = OpenAIAgenticSearch(
+        tools=tools,
+        max_tool_calls=budget,
+        client=SimpleNamespace(
+            responses=SimpleNamespace(create=create, input_tokens=CountingResponses.input_tokens)
+        ),
+    )
+    _, refs, trace, _ = agent.answer("What are the upload limits?")
+    assert len(trace) == budget
+    assert {ref.doc_id for ref in refs} == ({"original", "update"} if budget == 3 else {"original"})
+
+
 def test_dense_documents_tool_reuses_the_canonical_sqlite_documents(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

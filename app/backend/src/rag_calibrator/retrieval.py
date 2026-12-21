@@ -171,6 +171,21 @@ def documents_by_id(database: Path, doc_ids: Sequence[str]) -> dict[str, SearchH
     return {row["doc_id"]: SearchHit(**dict(row)) for row in rows}
 
 
+def _version_context(hit: SearchHit) -> list[str]:
+    """Expose dated revision clues, not a document timestamp inferred from arbitrary dates."""
+    lines = hit.text[:2_000].replace("\\n", "\n").splitlines()
+    clues = []
+    for line in lines:
+        if re.search(r"\b(?:20\d\d-\d\d-\d\d)\b", line) and re.search(
+            r"updat|revis|supersed|effective|replac|actualiza|sustitu|vigenc|modific",
+            line, re.IGNORECASE,
+        ):
+            clues.append(line.strip()[:220])
+            if len(clues) == 2:
+                break
+    return clues
+
+
 class CorpusTools:
     def __init__(
         self,
@@ -238,7 +253,8 @@ class CorpusTools:
                 "title": hit.title,
                 "source_type": hit.source_type,
                 "path": hit.path,
-                "snippet": hit.text[:600],
+                "snippet": hit.text[:min(600, 3000 // limit)],
+                "revision_clues": _version_context(hit),
                 "score": hit.score,
             }
             for hit in hits[:limit]

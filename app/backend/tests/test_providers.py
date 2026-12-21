@@ -24,6 +24,7 @@ from rag_calibrator.providers import (
     OpenAIAnswerJudge,
     OpenAIEmbedder,
     ProviderUnavailable,
+    cites_document,
     create_openai_client,
 )
 
@@ -131,6 +132,12 @@ def test_local_model_defaults_are_reproducible_and_project_local(
     assert reranker.cache_folder == embedder.cache_folder
 
 
+def test_only_exact_verified_citation_ids_are_accepted():
+    assert cites_document("[doc_id: a.1]", "a.1")
+    for marker in ("a.1", "[a.10]", "[doc_id: A.1]", "[DOCUMENT ax1]", "[unrelated a.1]"):
+        assert not cites_document(marker, "a.1")
+
+
 def test_bge_reranker_preserves_hits() -> None:
     reranked = BgeReranker(scorer=lambda pairs: [0.2, 0.9]).rerank("question", _hits())
 
@@ -147,6 +154,21 @@ def test_bge_reranker_scores_only_the_first_fifty_candidates() -> None:
     reranked = BgeReranker(scorer=lambda pairs: range(len(pairs))).rerank("question", hits, top_n=3)
 
     assert [hit.doc_id for hit in reranked] == ["49", "48", "47"]
+
+
+def test_interactive_bge_shortlists_twice_top_k_and_limits_pair_length(monkeypatch):
+    model = Mock()
+    model.predict.side_effect = lambda pairs: list(range(len(pairs)))
+    loader = Mock(return_value=model)
+    monkeypatch.setitem(sys.modules, "sentence_transformers", SimpleNamespace(CrossEncoder=loader))
+    reranker = BgeReranker(interactive=True)
+    hits = [SearchHit(doc_id=str(i), text="example", score=0) for i in range(50)]
+    for _ in range(2):
+        ranked = reranker.rerank("question", hits, top_n=10)
+        assert [hit.doc_id for hit in ranked] == [str(i) for i in range(19, 9, -1)]
+    loader.assert_called_once()
+    assert model.max_seq_length == 192
+    assert len(model.predict.call_args.args[0]) == 20
 
 
 def test_cohere_reranker_uses_returned_indices() -> None:

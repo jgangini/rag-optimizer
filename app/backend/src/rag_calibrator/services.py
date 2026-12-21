@@ -37,11 +37,13 @@ from rag_calibrator.models import (
 )
 from rag_calibrator.providers import (
     OPENAI_GENERATION_MODEL,
+    BgeReranker,
     NomicEmbedder,
     OpenAIAgenticSearch,
     OpenAIAnswerer,
     OpenAIEmbedder,
     ProviderUnavailable,
+    cites_document,
 )
 from rag_calibrator.retrieval import CorpusTools, build_dense_index, build_lexical_index
 from rag_calibrator.storage import ProjectStore, validate_project_corpus
@@ -494,14 +496,16 @@ class ChatService:
         store: ProjectStore,
         *,
         answerer: OpenAIAnswerer | None = None,
-        engine_factory: Any = StrategyEngine,
+        engine_factory: Any = None,
         agent_factory: Any = OpenAIAgenticSearch,
     ) -> None:
         self.store = store
         self.answerer = answerer or OpenAIAnswerer(
             model_name=os.getenv("OPENAI_MODEL", OPENAI_GENERATION_MODEL)
         )
-        self.engine_factory = engine_factory
+        # Reuse the CPU model, never the per-request engine, callbacks or project data.
+        chat_bge = BgeReranker(interactive=True)
+        self.engine_factory = engine_factory or (lambda path: StrategyEngine(path, bge=chat_bge))
         self.agent_factory = agent_factory
 
     def ask(self, project_id: str, request: ChatRequest) -> ChatResponse:
@@ -655,8 +659,7 @@ class ChatService:
         generation_started = perf_counter()
         answer, usage = self.answerer.answer(request.question, hits)
         generation_ms = (perf_counter() - generation_started) * 1_000
-        cited_ids = {hit.doc_id for hit in hits if f"[{hit.doc_id}]" in answer}
-        citation_hits = [hit for hit in hits if hit.doc_id in cited_ids]
+        citation_hits = [hit for hit in hits if cites_document(answer, hit.doc_id)]
         citations = [
             Citation(
                 doc_id=hit.doc_id,

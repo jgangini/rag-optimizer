@@ -95,7 +95,13 @@ def test_agentic_dense_uses_openai_dense_index(
     assert callable(observed["dense_embed"])
 
 
-def test_chat_service_persists_shared_contract(tmp_path: Path) -> None:
+@pytest.mark.parametrize("marker", ["[dsid_1]", "[DOCUMENT dsid_1]", "[doc_id: dsid_1]"])
+def test_chat_service_persists_shared_contract(tmp_path: Path, marker: str) -> None:
+    class MarkedAnswerer(FakeAnswerer):
+        def answer(self, question, hits):
+            answer, usage = super().answer(question, hits)
+            return answer.replace("[dsid_1]", marker) + " [DOCUMENT unknown]", usage
+
     corpus = tmp_path / "corpus"
     corpus.mkdir()
     (corpus / "corpus.jsonl").write_text("", encoding="utf-8")
@@ -104,7 +110,7 @@ def test_chat_service_persists_shared_contract(tmp_path: Path) -> None:
     store.set_index_revision(project.id, "revision")
     service = ChatService(
         store,
-        answerer=FakeAnswerer(),
+        answerer=MarkedAnswerer(),
         engine_factory=lambda _path: FakeEngine(),
     )
 
@@ -119,9 +125,19 @@ def test_chat_service_persists_shared_contract(tmp_path: Path) -> None:
 
     assert response.answer.startswith("The limit")
     assert response.citations[0].doc_id == "dsid_1"
+    assert len(response.citations) == 1
+    assert store.get_run(response.run_id)["result"]["citations"][0]["doc_id"] == "dsid_1"
     assert response.metrics.input_tokens == 12
     assert store.get_run(response.run_id)["status"] == "completed"
     assert store.get_run(response.run_id)["config"]["top_k"] == 10
+
+
+def test_chat_reuses_only_the_interactive_bge_model(tmp_path: Path) -> None:
+    service = ChatService(ProjectStore(tmp_path))
+    first = service.engine_factory(tmp_path / "first")
+    second = service.engine_factory(tmp_path / "second")
+    assert first.bge is second.bge and first.bge.interactive
+    assert first.database != second.database
 
 
 def test_chat_comparison_stores_one_question_and_each_strategy_response(tmp_path: Path) -> None:

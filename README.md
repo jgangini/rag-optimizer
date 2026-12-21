@@ -49,18 +49,21 @@ El [despliegue privado de UNIR](docker/unir/README.md) añade un formulario web 
 
 ## Estrategias
 
-- `lexical_bm25`
-- `dense_local`
-- `dense_openai`
-- `hybrid_rrf`
-- `hybrid_rrf_openai`
-- `hybrid_rrf_bge`
-- `hybrid_rrf_cohere`
-- `agentic_search`
-- `agentic_dense`
+En **Home → Comparar Estrategias RAG** puedes recorrer los pasos de cada método. En **Nuevo chat**, elige un proyecto con índices listos, marca una o más estrategias y envía una sola pregunta. Para conocer el origen de cada respuesta, abre **Fuentes consultadas**.
 
-Los IDs se conservan por compatibilidad histórica. La interfaz presenta nombres orientados al
-método, disponibilidad y proveedor, y dibuja con React Flow la topología ejecutada. El chat web habilita el procesamiento externo al enviar la pregunta.
+| Estrategia e identificador | Cómo busca | Cuándo probarla |
+| --- | --- | --- |
+| **BM25** · `lexical_bm25` | Busca palabras en SQLite FTS5. | Conoces una referencia exacta, un código o un nombre. |
+| **Dense local** · `dense_local` | Compara vectores de Nomic en el servidor. | El documento usa sinónimos y quieres calcular los vectores localmente. |
+| **Dense OpenAI** · `dense_openai` | Busca en el índice local con vectores calculados por OpenAI. | Quieres comparar un segundo modelo semántico con Nomic. |
+| **RRF local** · `hybrid_rrf` | Fusiona por posición las listas de BM25 y Nomic. | La pregunta combina un identificador con una descripción. |
+| **RRF OpenAI** · `hybrid_rrf_openai` | Fusiona BM25 con Dense OpenAI. | Ya tienes el índice de OpenAI y también importan las coincidencias exactas. |
+| **RRF + BGE** · `hybrid_rrf_bge` | Reordena los candidatos de RRF local en el servidor. | Hay documentos muy parecidos y puedes dedicar CPU al segundo ordenamiento. |
+| **RRF + Cohere** · `hybrid_rrf_cohere` | Envía candidatos de RRF local a Cohere para reordenarlos. | Quieres contrastar BGE con un proveedor externo y puedes compartir el texto. |
+| **Agente SQLite** · `agentic_search` | El agente busca por palabras y lee documentos por tramos. | Debes contrastar versiones o consultar varias fuentes con nombres conocidos. |
+| **Agente Dense** · `agentic_dense` | El agente busca con Dense OpenAI y lee en SQLite. | Necesitas explorar el tema aunque desconozcas las palabras originales. |
+
+Todas las opciones del chat usan OpenAI para responder. «Local» describe la recuperación o la reordenación. Las variantes Dense OpenAI, RRF OpenAI y Agente Dense requieren el índice **Dense API**. Para construir ese índice y consultar, OpenAI recibe el texto que debe vectorizar y puede cobrar por el procesamiento. Los vectores se guardan y se buscan en el servidor del proyecto. Consulta la [guía de uso](docs/tutorial.md) para verificar una respuesta.
 
 La recomendación se calcula por proyecto a partir de calidad, latencia, coste, privacidad y
 estabilidad. No se presenta ninguna estrategia como universalmente superior.
@@ -68,21 +71,25 @@ estabilidad. No se presenta ninguna estrategia como universalmente superior.
 La calibración usa la misma lista ordenada de preguntas y el mismo modelo generador para todas
 las estrategias, incluido Agentic RAG. Un juez ciego calcula corrección y completitud y guarda
 cada evaluación en SQLite. Recall@10 cuenta los documentos con relevancia positiva recuperados entre los diez primeros respecto al total de relevantes. NDCG@10 pondera el grado de relevancia y la posición.
-`RAG_CALIBRATOR_EVAL_MODEL` fija el juez y, si no se define, hereda `OPENAI_MODEL`.
+El juez elegido en **Settings** tiene prioridad. Si falta, se usa `RAG_CALIBRATOR_EVAL_MODEL` y, en último lugar, el generador configurado.
 
 ## Laboratorio agéntico
 
-Cada `RUN` prepara una campaña reproducible de optimización. Los parámetros introducidos por
-el usuario son la línea base; el backend resuelve automáticamente la profundidad de búsqueda,
-el holdout y las validaciones según la muestra, y mantiene la aprobación ligada al hash del
-plan. Antes de aprobar, el mismo popup permite describir opcionalmente el caso de uso. Ese
-contexto personaliza la recomendación y solo cambia pesos o p95 cuando el usuario acepta una
-sugerencia explícita. El asesor propone e interpreta; las métricas, restricciones, Pareto,
-bootstrap y sensibilidad se calculan en el backend.
+1. En **Settings → Agent**, selecciona el asesor, el generador y el juez entre los modelos disponibles.
+2. En **RAG Optimizer**, elige el corpus, la muestra y las estrategias. Los parámetros iniciales forman la línea base. Los cinco pesos deben sumar el 100 %.
+3. Pulsa **RUN** para revisar el alcance. Puedes describir el caso de uso y aceptar o descartar los cambios de pesos y latencia que proponga el asesor.
+4. **Aceptar** puede iniciar la ejecución. El servidor valida el plan, mide las configuraciones y guarda el informe. Comprueba los fallos y el tamaño de la muestra antes de elegir.
 
-La CLI ofrece paridad mediante `rag-calibrator experiment plan|approve|run|list|status|pause|resume|cancel|export`.
-El modelo asesor se elige en Settings entre los IDs devueltos por la credencial; `gpt-5.5` se
-preselecciona únicamente cuando aparece en ese catálogo.
+### Consultar una campaña desde la terminal
+
+Desde la raíz del proyecto, usa el contenedor del inicio rápido para consultar las campañas guardadas en su volumen. Sustituye `ID_DE_EJECUCION` por un identificador de la lista.
+
+```bash
+docker compose -f docker/compose.yaml exec backend rag-calibrator experiment list
+docker compose -f docker/compose.yaml exec backend rag-calibrator experiment status --run ID_DE_EJECUCION
+```
+
+Si trabajas en el [entorno de desarrollo](docs/testing.md), ejecuta `uv run --no-sync rag-calibrator experiment list` desde `app/backend`. Por defecto, ese entorno consulta otro almacén. Usa `experiment --help` para ver las opciones de planificación, aprobación, pausa, reanudación y exportación.
 
 ### Informes de referencia
 
@@ -125,7 +132,7 @@ no expone `temperature` para conservar una configuración reproducible; si se ca
 experimental.
 
 Los modelos Nomic y BGE se descargan en `data/models/` y sus revisiones se fijan en
-`.env.example`; de este modo, los indices y rerankings locales pueden regenerarse con los
+`.env.example`; de este modo, los índices y rerankings locales pueden regenerarse con los
 mismos pesos. La ventana Nomic de 512 tokens también forma parte del manifiesto del índice:
 cambiarla exige reconstruirlo y evita comparar artefactos generados con presupuestos distintos.
 `RAG_CALIBRATOR_EMBED_REVISION` fija los pesos/configuración de Nomic,
@@ -134,7 +141,7 @@ cambiarla exige reconstruirlo y evita comparar artefactos generados con presupue
 
 ## Documentación
 
-- [Arquitectura y flujo del chat](docs/architecture.md)
+- [Arquitectura del sistema y flujos de datos](docs/architecture.md)
 - [Pruebas y entorno de desarrollo](docs/testing.md)
 - [Tutorial de comparación](docs/tutorial.md)
 - [Despliegue en un servidor privado](docker/unir/README.md)

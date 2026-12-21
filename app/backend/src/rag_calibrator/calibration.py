@@ -27,6 +27,7 @@ from rag_calibrator.providers import (
     OpenAIAgenticSearch,
     OpenAIAnswerer,
     OpenAIAnswerJudge,
+    cites_document,
 )
 from rag_calibrator.retrieval import CorpusTools
 from rag_calibrator.storage import ProjectStore, validate_project_corpus
@@ -912,7 +913,7 @@ def _hit_evidence(answer: str, hits: Sequence[object]) -> list[dict[str, object]
             "quote": str(getattr(hit, "text", ""))[:4_000],
         }
         for hit in hits
-        if f"[{getattr(hit, 'doc_id', '')}]" in answer
+        if cites_document(answer, str(getattr(hit, "doc_id", "")))
     ]
 
 
