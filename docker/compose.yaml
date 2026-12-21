@@ -1,0 +1,42 @@
+name: rag-calibrator
+
+services:
+  backend:
+    restart: unless-stopped
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.backend
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      RAG_CALIBRATOR_HOME: /state
+      RAG_CALIBRATOR_MODEL_CACHE: /models
+      RAG_CALIBRATOR_HOST: 0.0.0.0
+      RAG_CALIBRATOR_PORT: "8000"
+    volumes:
+      - calibrator-state:/state
+      - ../data/corpora:/imports:ro
+      - ../data/corpus:/fixtures:ro
+      - ../data/models:/models
+    healthcheck:
+      test:
+        ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health').read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  frontend:
+    restart: unless-stopped
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${RAG_CALIBRATOR_WEB_PORT:-8080}:80"
+
+volumes:
+  calibrator-state:

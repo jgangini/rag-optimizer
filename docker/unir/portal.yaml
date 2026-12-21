@@ -1,0 +1,61 @@
+name: unir-full
+services:
+  api:
+    image: vps-unir-api:full-1
+    container_name: vps-unir-api
+    restart: unless-stopped
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cpus: 2
+    mem_limit: 6g
+    pids_limit: 256
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    environment:
+      USER: unir
+      HOME: /tmp
+      RAG_CALIBRATOR_HOME: /state
+      RAG_CALIBRATOR_MODEL_CACHE: /models
+      RAG_CALIBRATOR_SKIP_DOTENV: "1"
+      HF_HUB_OFFLINE: "1"
+      HF_HUB_CACHE: /models
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "1"
+      TOKENIZERS_PARALLELISM: "false"
+    entrypoint: ["python", "/bootstrap.py"]
+    volumes:
+      - ./bootstrap.py:/bootstrap.py:ro
+      - ./state:/state
+      - ./models:/models:ro
+      - /run/vps-unir:/run/credentials:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen;urlopen('http://127.0.0.1:8000/api/health',timeout=4)"]
+      interval: 20s
+      timeout: 6s
+      retries: 4
+      start_period: 15s
+  web:
+    image: node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+    container_name: vps-unir-web
+    depends_on:
+      api:
+        condition: service_healthy
+    working_dir: /portal
+    command: ["node", "server.mjs"]
+    user: "65532:65532"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 320m
+    cpus: 1
+    pids_limit: 64
+    environment:
+      LANDING_CHAT: ${LANDING_CHAT:-}
+    volumes: ["./runtime:/portal:ro"]
+    networks: [default, unir]
+networks:
+  unir:
+    external: true
+    name: vps-unir_default

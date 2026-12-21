@@ -1,0 +1,29 @@
+{
+  "services": {
+    "comparador": {
+      "image": "caddy:2.11.7@sha256:f2a1290d0463aad60660d4ec134943f183ee2a5f6c3eb7bf32dd984f2f020772",
+      "container_name": "vps-unir",
+      "user": "65532:65532",
+      "restart": "unless-stopped",
+      "read_only": true,
+      "cap_drop": ["ALL"],
+      "cap_add": ["NET_BIND_SERVICE"],
+      "security_opt": ["no-new-privileges:true"],
+      "mem_limit": "96m",
+      "cpus": 0.5,
+      "pids_limit": 64,
+      "ports": ["127.0.0.1:18191:8080"],
+      "volumes": [
+        {"type":"bind","source":"/opt/vps-unir/Caddyfile","target":"/etc/caddy/Caddyfile","read_only":true,"bind":{"create_host_path":false}},
+        {"type":"bind","source":"/opt/vps-unir/index.html","target":"/srv/index.html","read_only":true,"bind":{"create_host_path":false}}
+      ],
+      "healthcheck": {
+        "test": ["CMD-SHELL", "wget -S -O /dev/null http://127.0.0.1:8080/ 2>&1 | grep -q '401 Unauthorized'"],
+        "interval": "30s",
+        "timeout": "5s",
+        "retries": 3,
+        "start_period": "5s"
+      }
+    }
+  }
+}

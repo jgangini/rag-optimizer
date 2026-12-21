@@ -1,0 +1,18 @@
+{
+	admin off
+	persist_config off
+	auto_https off
+}
+
+:8080 {
+	header {
+		Cache-Control "private, no-store"
+		X-Robots-Tag "noindex, nofollow, noarchive"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+	}
+	reverse_proxy vps-unir-web:8081 {
+		header_up -Authorization
+		header_down -WWW-Authenticate
+	}
+}
