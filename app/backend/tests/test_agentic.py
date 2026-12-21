@@ -6,13 +6,28 @@ from types import SimpleNamespace
 
 import pytest
 
-from rag_calibrator.models import SearchHit
-from rag_calibrator.providers import OpenAIAgenticSearch, ProviderUnavailable
+from rag_calibrator.models import Citation, SearchHit
+from rag_calibrator.providers import OpenAIAgenticSearch, ProviderUnavailable, _agent_sources
 from rag_calibrator.retrieval import CorpusTools, build_lexical_index
 
 
 class CountingResponses:
     input_tokens = SimpleNamespace(count=lambda **kw: SimpleNamespace(input_tokens=100))
+
+
+def test_agent_sources_match_exact_routes_across_versions_and_deduplicate():
+    readings = [
+        Citation(doc_id="old", quote="Introduction"),
+        Citation(doc_id="similar", quote="POST /v2/tasks/start-test"),
+        Citation(doc_id="old", quote="POST /v1/tasks/start"),
+        Citation(doc_id="update", quote="POST /v2/tasks/start"),
+        Citation(doc_id="update", quote="Notes"),
+    ]
+    answer = "POST /v2/tasks/start (previously POST /v1/tasks/start)"
+    assert _agent_sources(answer, {"old"}, readings) == [readings[3], readings[2]]
+    assert _agent_sources(answer, {"unread"}, readings) == []
+    assert _agent_sources("See [update]", None, readings) == [readings[3]]
+    assert _agent_sources("POST /v1/tasks/start", {"old"}, readings) == [readings[2]]
 
 
 @pytest.mark.parametrize("tool_limit,second_count", [(1, 250), (8, 1_100)])

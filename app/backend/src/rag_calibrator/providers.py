@@ -559,6 +559,35 @@ AGENT_TOOLS = [
 ]
 
 
+def _agent_sources(
+    answer: str, requested: set[str] | None, readings: Sequence[Citation]
+) -> list[Citation]:
+    """Keep one excerpt per cited document and substantiate missing literal API paths."""
+    path = re.compile(r"(?<![\w/])/(?:[\w-]+/)+[\w-]+(?![\w/-])")
+    paths = set(path.findall(answer))
+    if requested is None:
+        requested = {r.doc_id for r in readings if cites_document(answer, r.doc_id)}
+    chosen: dict[str, Citation] = {}
+    matches: dict[str, set[str]] = {}
+    for reading in readings:
+        key = reading.doc_id
+        found = paths.intersection(path.findall(reading.quote)) if paths else set()
+        if key not in requested and not found:
+            continue
+        if key not in chosen or len(found) > len(matches[key]):
+            chosen[key] = reading
+            matches[key] = found
+    selected = [key for key in chosen if key in requested]
+    if not selected:
+        return []
+    missing = paths.difference(*(matches[key] for key in selected))
+    for key in chosen:
+        if missing & matches[key]:
+            selected.insert(0, key)
+            missing -= matches[key]
+    return [chosen[key] for key in selected[:10]]
+
+
 def _revision_pairs(result: str) -> dict[str, tuple[str, bool]]:
     """Pair only results actually shown to this agent, never IDs found in document text."""
     rows = json.loads(result)
@@ -750,16 +779,8 @@ class OpenAIAgenticSearch:
         if not citations:
             answer = "No se encontro evidencia leida y verificable en el proyecto."
         self._ensure_not_cancelled()
-        cited_evidence = [
-            citation
-            for citation in citations.values()
-            if (
-                citation.doc_id in cited_document_ids
-                if cited_document_ids is not None
-                else cites_document(answer, citation.doc_id)
-            )
-        ]
-        return answer, cited_evidence[:10], trace, usage
+        sources = _agent_sources(answer, cited_document_ids, list(citations.values()))
+        return answer, sources, trace, usage
 
     def _read_evidence(
         self,

@@ -27,7 +27,7 @@ El [motor](../app/backend/src/rag_calibrator/strategies.py) ejecuta las siete ru
 
 En las dos rutas agénticas, [las herramientas](../app/backend/src/rag_calibrator/retrieval.py) buscan indicios de revisión fechados al inicio del texto. El [agente](../app/backend/src/rag_calibrator/providers.py) contrasta documentos de título muy similar devueltos por una misma búsqueda si quedan llamadas y contexto. Cada lectura queda en la traza. Una fecha de entrega por sí sola no establece la vigencia. Si cambia un requisito, comprueba qué versión se aprobó y cuál sigue en borrador. La detección depende de los resultados recuperados y de cómo se escribieron las fechas.
 
-OpenAI genera las respuestas a partir de la evidencia. Cohere recibe texto solo en su variante. En las rutas sin agente, el sistema coteja cada identificador citado con los documentos recuperados. En las agénticas filtra las citas contra las lecturas efectivas. La presencia de una fuente permite revisar la afirmación, pero no certifica su exactitud.
+OpenAI genera las respuestas a partir de la evidencia. Cohere recibe texto solo en su variante. En las rutas sin agente, el sistema coteja cada identificador citado con los documentos recuperados. En las agénticas contrasta los identificadores con las lecturas efectivas y muestra un fragmento por documento. Si ya hay una cita válida, puede añadir otra lectura que contenga una ruta de API mencionada literalmente y ausente en la primera fuente. La presencia de una fuente permite revisar la afirmación, pero no certifica su exactitud.
 
 ## De la campaña a la decisión
 

@@ -1,7 +1,7 @@
 name: unir-full
 services:
   api:
-    image: vps-unir-api:full-5
+    image: vps-unir-api:full-6
     container_name: vps-unir-api
     restart: unless-stopped
     read_only: true

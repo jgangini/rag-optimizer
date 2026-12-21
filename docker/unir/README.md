@@ -7,7 +7,7 @@ El portal completo sirve React, chat, importación por ZIP, calibración, inform
 Desde la raíz del repositorio, en una máquina de compilación de confianza, ejecuta lo siguiente.
 
 ```bash
-docker build -f docker/unir/Dockerfile -t vps-unir-api:full-5 .
+docker build -f docker/unir/Dockerfile -t vps-unir-api:full-6 .
 npm --prefix app/frontend ci
 npm --prefix app/frontend run build -- --mode unir
 mkdir -p docker/unir/runtime/site
